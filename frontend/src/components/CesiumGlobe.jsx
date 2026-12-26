@@ -3,7 +3,7 @@ import * as Cesium from 'cesium';
 import 'cesium/Build/Cesium/Widgets/widgets.css';
 
 // Set your Cesium Ion access token here
-Cesium.Ion.defaultAccessToken = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJqdGkiOiJmMDljNjg0Yi05ZjBjLTQ4NDItODJlYi1lYzVjMzNhM2IyYjgiLCJpZCI6NDA0MzgwLCJpYXQiOjE3NzM2NDgyMjl9.TDfVLdeKtOyxeIujvk2Eo-JZhkidVaDb8ZBQjuCagKU';
+Cesium.Ion.defaultAccessToken = import.meta.env.VITE_CESIUM_ION_TOKEN || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJqdGkiOiJmMDljNjg0Yi05ZjBjLTQ4NDItODJlYi1lYzVjMzNhM2IyYjgiLCJpZCI6NDA0MzgwLCJpYXQiOjE3NzM2NDgyMjl9.TDfVLdeKtOyxeIujvk2Eo-JZhkidVaDb8ZBQjuCagKU';
 
 const RASTER_W = 1440;
 const RASTER_H = 720;

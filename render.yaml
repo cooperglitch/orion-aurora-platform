@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: orion-aurora-api
+    runtime: node
+    plan: free
+    region: singapore
+    rootDir: backend
+    buildCommand: npm ci
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: "20"
+      - key: SUBSTORM_PROFILE
+        value: real
