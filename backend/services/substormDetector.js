@@ -92,10 +92,9 @@ let lastBroadcastTs = 0;
 
 let broadcastFn = null;
 let currentProfile = (() => {
-  const env = String(process.env.SUBSTORM_PROFILE || 'test').toLowerCase();
-  if (env === 'real' || env === 'strict') return 'real';
-  if (env === 'test' || env === 'lenient') return 'test';
-  return 'test';
+  // Real thresholds unless a demo explicitly asks for the sensitive test ones.
+  const env = String(process.env.SUBSTORM_PROFILE || 'real').toLowerCase();
+  return env === 'test' || env === 'lenient' ? 'test' : 'real';
 })();
 
 const LEVEL_RANK = { WATCH: 1, WARNING: 2, SEVERE: 3 };

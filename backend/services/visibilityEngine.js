@@ -7,11 +7,12 @@
  * via bortleDetector.js — no manual input required.
  *
  * Both cloud cover and Bortle are cached to keep response times fast:
- *   Cloud cache: 10 min, 0.5° grid cells
+ *   Cloud cache: 10 min, 0.5° grid cells (see cloudCover.js)
  *   Bortle cache: 24 hr, 0.1° grid cells (light pollution changes slowly)
  */
 const axios          = require('axios');
 const { getBortleForLocation } = require('./bortleDetector');
+const { fetchCloudCover, getCachedCloud } = require('./cloudCover');
 
 const WEIGHTS = { aurora: 0.40, cloud: 0.35, darkness: 0.25 };
 const ROUTING_PROFILES = {
@@ -49,6 +50,11 @@ async function getBortleForRouting(lat, lon) {
   };
 }
 
+// NOAA's grid uses 0..359 longitudes; the app uses -180..180.
+function normalizeLon(lon) {
+  return ((((lon + 180) % 360) + 360) % 360) - 180;
+}
+
 function haversineKm(lat1, lon1, lat2, lon2) {
   const toRad = d => (d * Math.PI) / 180;
   const R = 6371;
@@ -60,27 +66,8 @@ function haversineKm(lat1, lon1, lat2, lon2) {
   return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
-// ── Cloud cover cache ────────────────────────────────────────────────────────
-const cloudCache = new Map();
-const CLOUD_TTL  = 10 * 60 * 1000;
-
 function cloudKey(lat, lon) {
   return `${Math.round(lat * 2) / 2},${Math.round(lon * 2) / 2}`;
-}
-
-async function fetchCloudCover(lat, lon) {
-  const key = cloudKey(lat, lon);
-  const hit = cloudCache.get(key);
-  if (hit && Date.now() - hit.ts < CLOUD_TTL) return { totalCloud: hit.totalCloud, source: 'cache' };
-  try {
-    const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=cloud_cover&forecast_days=1&timezone=auto`;
-    const res = await axios.get(url, { timeout: 6000 });
-    const totalCloud = res.data.current?.cloud_cover ?? 50;
-    cloudCache.set(key, { totalCloud, ts: Date.now() });
-    return { totalCloud, source: 'open-meteo' };
-  } catch {
-    return { totalCloud: 50, source: 'unavailable' };
-  }
 }
 
 // ── OVATION interpolation ────────────────────────────────────────────────────
@@ -201,14 +188,16 @@ async function findBestNearbyPoint(lat, lon, ovationPoints, radiusKm = 200, opti
   // Step 1: OVATION pre-filter (test mode thresholds) — free, no I/O
   const candidates = [];
   for (const pt of (ovationPoints || [])) {
-    const dlat = pt.lat - lat, dlon = pt.lon - lon;
-    if (Math.sqrt(dlat*dlat + dlon*dlon) > radiusDeg) continue;
+    if (Math.abs(pt.lat - lat) > radiusDeg) continue;
     if (pt.aurora < minAuroraPct) continue;
+    const ptLon = normalizeLon(pt.lon);
+    const distanceKm = haversineKm(lat, lon, pt.lat, ptLon);
+    if (distanceKm > radiusKm) continue;
     candidates.push({
       lat: pt.lat,
-      lon: pt.lon,
+      lon: ptLon,
       aurora: pt.aurora,
-      distanceKm: haversineKm(lat, lon, pt.lat, pt.lon),
+      distanceKm,
     });
   }
   if (candidates.length === 0) return { found: false, reason: `No points with aurora >= ${minAuroraPct}% within radius` };
@@ -226,11 +215,11 @@ async function findBestNearbyPoint(lat, lon, ovationPoints, radiusKm = 200, opti
 
   // Step 3: filter cloud by configured threshold from cache
   const clearCandidates = candidatePool.filter(c => {
-    const hit = cloudCache.get(cloudKey(c.lat, c.lon));
+    const hit = getCachedCloud(c.lat, c.lon);
     return hit ? hit.totalCloud <= maxCloudPct : false;
   }).map(c => ({
     ...c,
-    cloudCoverPct: cloudCache.get(cloudKey(c.lat, c.lon)).totalCloud,
+    cloudCoverPct: getCachedCloud(c.lat, c.lon).totalCloud,
   }));
 
   if (clearCandidates.length === 0) {

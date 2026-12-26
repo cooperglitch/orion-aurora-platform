@@ -1,6 +1,6 @@
 const express = require('express');
-const { getCache, isDataStale } = require('../services/noaaPoller');
-const { getBzHistory, getLatestSubstormAlert } = require('../services/substormDetector');
+const { getCache, isDataStale, parseKpForecast } = require('../services/noaaPoller');
+const { getBzHistory, getLatestSubstormAlert, getSubstormProfile } = require('../services/substormDetector');
 
 const router = express.Router();
 
@@ -46,12 +46,17 @@ router.get('/bz-history', (req, res) => {
 // GET /api/spaceweather/kp-forecast
 router.get('/kp-forecast', (req, res) => {
   const cache = getCache();
-  res.json({ forecast: cache.kp_forecast });
+  res.json({ forecast: parseKpForecast(cache.kp_forecast) });
 });
 
 // GET /api/spaceweather/substorm/latest
 router.get('/substorm/latest', (req, res) => {
   res.json({ substorm: getLatestSubstormAlert() });
+});
+
+// GET /api/spaceweather/substorm/profile — which alert thresholds are in use
+router.get('/substorm/profile', (req, res) => {
+  res.json({ profile: getSubstormProfile() });
 });
 
 module.exports = router;

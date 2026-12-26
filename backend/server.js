@@ -63,8 +63,16 @@ app.get('/api/stream', (req, res) => {
   res.flushHeaders();
   const client = { res, id: Date.now() };
   sseClients.add(client);
+  res.write(': connected\n\n');
   req.on('close', () => sseClients.delete(client));
 });
+
+// Comment lines keep idle connections from being closed by hosting proxies.
+setInterval(() => {
+  sseClients.forEach(c => {
+    try { c.res.write(': ping\n\n'); } catch { sseClients.delete(c); }
+  });
+}, 25000).unref();
 
 function broadcast(event, data) {
   const payload = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;

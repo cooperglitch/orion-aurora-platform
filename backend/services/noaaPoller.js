@@ -1,25 +1,27 @@
 /**
  * noaaPoller.js
  * Continuously polls NOAA SWPC endpoints and maintains an in-memory cache.
- * Handles DSCOVR → ACE failover, schema validation, and data-gap flagging.
+ * Follows whichever solar-wind satellite NOAA marks active, falls back to the
+ * summary feeds, and flags data gaps.
  */
 const axios = require('axios');
 
 const BASE = 'https://services.swpc.noaa.gov';
 
 const ENDPOINTS = {
-  solar_wind_mag:    `${BASE}/products/solar-wind/mag-1-day.json`,
-  solar_wind_plasma: `${BASE}/products/solar-wind/plasma-1-day.json`,
+  // NOAA retired /products/solar-wind/*; these 1-minute feeds replace them.
+  solar_wind_mag:    `${BASE}/json/rtsw/rtsw_mag_1m.json`,
+  solar_wind_plasma: `${BASE}/json/rtsw/rtsw_wind_1m.json`,
   ovation:           `${BASE}/json/ovation_aurora_latest.json`,
   kp:                `${BASE}/products/noaa-planetary-k-index.json`,
   kp_forecast:       `${BASE}/products/noaa-planetary-k-index-forecast.json`,
   alerts:            `${BASE}/products/alerts.json`,
 };
 
-// ACE fallback endpoints (legacy — NOAA may deprecate)
-const ACE_ENDPOINTS = {
-  solar_wind_mag:    `${BASE}/products/solar-wind/mag-7-day.json`,
-  solar_wind_plasma: `${BASE}/products/solar-wind/plasma-7-day.json`,
+// Small "latest value only" feeds, used when a 1-minute feed fails.
+const SUMMARY_ENDPOINTS = {
+  solar_wind_mag:    `${BASE}/products/summary/solar-wind-mag-field.json`,
+  solar_wind_plasma: `${BASE}/products/summary/solar-wind-speed.json`,
 };
 
 // In-memory data store
@@ -31,60 +33,60 @@ const cache = {
   alerts: [],
   lastUpdated: {},
   dataGaps: {},
-  source: 'DSCOVR', // or 'ACE'
+  source: null, // satellite name reported by NOAA, e.g. 'SOLAR1'
 };
 
 const MAX_STALENESS_MS = {
-  solar_wind: 5 * 60 * 1000,   // 5 min
+  solar_wind: 15 * 60 * 1000,  // 15 min since the satellite measured it
   ovation:    40 * 60 * 1000,  // 40 min
   kp:         4 * 60 * 60 * 1000, // 4 hrs
 };
 
-/**
- * Parse solar-wind mag JSON from NOAA.
- * New schema (post-March 31 2026): array of arrays
- * [time_tag, bx, by, bz, lon, lat, bt, source]
- */
-function parseMag(rawArray) {
-  if (!Array.isArray(rawArray) || rawArray.length < 2) return null;
-  // Skip header row (index 0)
-  const rows = rawArray.slice(1).filter(r => Array.isArray(r));
-  const latest = rows[rows.length - 1];
-  if (!latest) return null;
+// NOAA timestamps are UTC but usually omit the trailing Z.
+function toIsoUtc(tag) {
+  if (!tag) return null;
+  const s = String(tag).trim().replace(' ', 'T');
+  const d = new Date(/(Z|[+-]\d\d:?\d\d)$/.test(s) ? s : `${s}Z`);
+  return Number.isNaN(d.getTime()) ? null : d.toISOString();
+}
 
-  // Support both old (object) and new (array) schema
-  if (typeof latest === 'object' && !Array.isArray(latest)) {
-    return { bz: parseFloat(latest.bz_gsm), bt: parseFloat(latest.bt), ts: latest.time_tag, source: latest.source || 'DSCOVR' };
-  }
-  return {
-    ts: latest[0],
-    bx: parseFloat(latest[1]),
-    by: parseFloat(latest[2]),
-    bz: parseFloat(latest[3]),
-    bt: parseFloat(latest[6]),
-    source: latest[7] || 'DSCOVR',
-  };
+function num(v) {
+  if (v === null || v === undefined || v === '') return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
 }
 
 /**
- * Parse plasma JSON (solar wind speed, density, temp)
- * [time_tag, density, speed, temperature, source]
+ * Newest usable row: prefer the satellite NOAA marks active, otherwise any
+ * satellite with a reading. Row order in the feed is not relied on.
  */
-function parsePlasma(rawArray) {
-  if (!Array.isArray(rawArray) || rawArray.length < 2) return null;
-  const rows = rawArray.slice(1).filter(r => Array.isArray(r));
-  const latest = rows[rows.length - 1];
-  if (!latest) return null;
-
-  if (typeof latest === 'object' && !Array.isArray(latest)) {
-    return { speed: parseFloat(latest.speed), density: parseFloat(latest.density), temp: parseFloat(latest.temperature), ts: latest.time_tag };
+function latestReading(rows, field) {
+  if (!Array.isArray(rows)) return null;
+  let best = null;
+  for (const r of rows) {
+    if (!r || num(r[field]) === null) continue;
+    const ts = toIsoUtc(r.time_tag);
+    if (!ts) continue;
+    const active = r.active === true;
+    if (!best || (active && !best.active) || (active === best.active && ts > best.ts)) {
+      best = { row: r, ts, active };
+    }
   }
-  return {
-    ts: latest[0],
-    density: parseFloat(latest[1]),
-    speed: parseFloat(latest[2]),
-    temp: parseFloat(latest[3]),
-  };
+  return best;
+}
+
+function parseMag(rows) {
+  const hit = latestReading(rows, 'bz_gsm');
+  if (!hit) return null;
+  const r = hit.row;
+  return { ts: hit.ts, bx: num(r.bx_gsm), by: num(r.by_gsm), bz: num(r.bz_gsm), bt: num(r.bt), source: r.source || 'NOAA summary' };
+}
+
+function parsePlasma(rows) {
+  const hit = latestReading(rows, 'proton_speed');
+  if (!hit) return null;
+  const r = hit.row;
+  return { ts: hit.ts, density: num(r.proton_density), speed: num(r.proton_speed), temp: num(r.proton_temperature) };
 }
 
 /**
@@ -102,62 +104,67 @@ function parseOvation(raw) {
 }
 
 /**
- * Parse Kp index array
- * [time_tag, kp, a_running, station_count]
+ * Parse the 3-hourly Kp index. NOAA now sends objects ({ time_tag, Kp });
+ * the older array rows ([time_tag, kp, ...] after a header) still parse.
  */
-function parseKp(rawArray) {
-  if (!Array.isArray(rawArray) || rawArray.length < 2) return null;
-  const rows = rawArray.slice(1).filter(r => Array.isArray(r));
+function parseKp(raw) {
+  if (!Array.isArray(raw)) return null;
+  const rows = raw
+    .map(r => (Array.isArray(r) ? { ts: toIsoUtc(r[0]), kp: num(r[1]) } : { ts: toIsoUtc(r?.time_tag), kp: num(r?.Kp ?? r?.kp) }))
+    .filter(r => r.ts && r.kp !== null);
+  if (rows.length === 0) return null;
   const latest = rows[rows.length - 1];
-  if (!latest) return null;
+  return { ts: latest.ts, kp: latest.kp, history: rows.slice(-8) };
+}
 
-  const kpRaw = Array.isArray(latest) ? latest[1] : (latest.kp_index || latest.Kp);
-  return {
-    ts: Array.isArray(latest) ? latest[0] : latest.time_tag,
-    kp: parseFloat(kpRaw),
-    history: rows.slice(-8).map(r => ({
-      ts: r[0],
-      kp: parseFloat(r[1]),
-    })),
-  };
+/** Upcoming Kp values only, as [{ ts, kp }]. */
+function parseKpForecast(raw, now = Date.now()) {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .map(r => (Array.isArray(r) ? { ts: toIsoUtc(r[0]), kp: num(r[1]) } : { ts: toIsoUtc(r?.time_tag), kp: num(r?.kp ?? r?.Kp) }))
+    .filter(r => r.ts && r.kp !== null && Date.parse(r.ts) + 3 * 3600 * 1000 > now);
 }
 
 async function fetchWithFallback(primary, fallback, parser, label) {
-  try {
-    const res = await axios.get(primary, { timeout: 10000 });
-    cache.source = 'DSCOVR';
-    return parser(res.data);
-  } catch (err) {
-    console.warn(`[noaaPoller] ${label} primary failed: ${err.message}`);
-    if (fallback) {
-      try {
-        const res2 = await axios.get(fallback, { timeout: 10000 });
-        cache.source = 'ACE';
-        return parser(res2.data);
-      } catch (err2) {
-        console.error(`[noaaPoller] ${label} fallback also failed: ${err2.message}`);
-      }
+  for (const [name, url] of [['primary', primary], ['fallback', fallback]]) {
+    try {
+      const res = await axios.get(url, { timeout: 20000 });
+      const parsed = parser(res.data);
+      if (parsed) return parsed;
+      console.warn(`[noaaPoller] ${label} ${name} returned no usable rows`);
+    } catch (err) {
+      console.warn(`[noaaPoller] ${label} ${name} failed: ${err.message}`);
     }
-    return null;
   }
+  return null;
 }
 
+let solarWindInFlight = false;
 async function pollSolarWind() {
-  const [mag, plasma] = await Promise.all([
-    fetchWithFallback(ENDPOINTS.solar_wind_mag, ACE_ENDPOINTS.solar_wind_mag, parseMag, 'mag'),
-    fetchWithFallback(ENDPOINTS.solar_wind_plasma, ACE_ENDPOINTS.solar_wind_plasma, parsePlasma, 'plasma'),
-  ]);
+  if (solarWindInFlight) return; // a slow download must not pile up behind the 1-minute cron
+  solarWindInFlight = true;
+  try {
+    const [mag, plasma] = await Promise.all([
+      fetchWithFallback(ENDPOINTS.solar_wind_mag, SUMMARY_ENDPOINTS.solar_wind_mag, parseMag, 'mag'),
+      fetchWithFallback(ENDPOINTS.solar_wind_plasma, SUMMARY_ENDPOINTS.solar_wind_plasma, parsePlasma, 'plasma'),
+    ]);
 
-  if (!mag || !plasma) {
-    cache.dataGaps.solar_wind = new Date().toISOString();
-    console.warn('[noaaPoller] solar wind data gap flagged');
-    return;
+    if (!mag || !plasma) {
+      cache.dataGaps.solar_wind = new Date().toISOString();
+      console.warn('[noaaPoller] solar wind data gap flagged');
+      return;
+    }
+
+    delete cache.dataGaps.solar_wind;
+    // ts is the older of the two readings, so staleness reflects both feeds.
+    const ts = mag.ts < plasma.ts ? mag.ts : plasma.ts;
+    cache.solar_wind = { ...mag, ...plasma, ts, fetchedAt: new Date().toISOString() };
+    cache.source = mag.source;
+    cache.lastUpdated.solar_wind = Date.parse(ts);
+    console.log(`[noaaPoller] solar wind updated | ${mag.source} Bz=${mag.bz} speed=${plasma.speed}`);
+  } finally {
+    solarWindInFlight = false;
   }
-
-  delete cache.dataGaps.solar_wind;
-  cache.solar_wind = { ...mag, ...plasma, fetchedAt: new Date().toISOString() };
-  cache.lastUpdated.solar_wind = Date.now();
-  console.log(`[noaaPoller] solar wind updated | Bz=${mag.bz} speed=${plasma.speed}`);
 }
 
 async function pollOvation() {
@@ -176,18 +183,24 @@ async function pollOvation() {
 }
 
 async function pollKp() {
-  try {
-    const [kpRes, forecastRes] = await Promise.all([
-      axios.get(ENDPOINTS.kp, { timeout: 10000 }),
-      axios.get(ENDPOINTS.kp_forecast, { timeout: 10000 }),
-    ]);
-    const kp = parseKp(kpRes.data);
-    if (kp) { cache.kp = kp; cache.lastUpdated.kp = Date.now(); }
-    cache.kp_forecast = forecastRes.data;
-    console.log(`[noaaPoller] Kp updated | Kp=${kp?.kp}`);
-  } catch (err) {
-    console.error(`[noaaPoller] Kp fetch failed: ${err.message}`);
+  const [kpRes, forecastRes] = await Promise.allSettled([
+    axios.get(ENDPOINTS.kp, { timeout: 10000 }),
+    axios.get(ENDPOINTS.kp_forecast, { timeout: 10000 }),
+  ]);
+
+  const kp = kpRes.status === 'fulfilled' ? parseKp(kpRes.value.data) : null;
+  if (kp) {
+    cache.kp = kp;
+    cache.lastUpdated.kp = Date.now();
+    delete cache.dataGaps.kp;
+    console.log(`[noaaPoller] Kp updated | Kp=${kp.kp}`);
+  } else {
+    cache.dataGaps.kp = new Date().toISOString();
+    console.error(`[noaaPoller] Kp fetch failed: ${kpRes.reason?.message || 'no usable rows'}`);
   }
+
+  if (forecastRes.status === 'fulfilled') cache.kp_forecast = forecastRes.value.data;
+  else console.error(`[noaaPoller] Kp forecast fetch failed: ${forecastRes.reason?.message}`);
 }
 
 async function pollAlerts() {
@@ -219,4 +232,4 @@ async function startPolling(type) {
 function getCache() { return cache; }
 function isDataStale(key) { return isStale(key); }
 
-module.exports = { startPolling, getCache, isDataStale };
+module.exports = { startPolling, getCache, isDataStale, parseMag, parsePlasma, parseKp, parseKpForecast };
