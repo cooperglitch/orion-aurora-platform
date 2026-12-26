@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { getSubstormProfile, setSubstormProfile } from '../services/api';
+import { getSubstormProfile } from '../services/api';
 
 function timeSince(ts, nowMs = Date.now()) {
   if (!ts) return '';
@@ -92,8 +92,7 @@ function computeAlertBadge(substormAlert, noaaAlerts) {
 
 export default function SubstormWarning({ substormAlert, noaaAlerts, onDismissSubstorm }) {
   const [nowMs, setNowMs] = useState(Date.now());
-  const [profile, setProfile] = useState('test');
-  const [switchingProfile, setSwitchingProfile] = useState(false);
+  const [profile, setProfile] = useState('real');
   const hasAlerts = noaaAlerts && noaaAlerts.length > 0;
   const badge = computeAlertBadge(substormAlert, noaaAlerts);
 
@@ -130,50 +129,12 @@ export default function SubstormWarning({ substormAlert, noaaAlerts, onDismissSu
       .catch(() => {});
   }, []);
 
-  async function handleToggleProfile() {
-    if (switchingProfile) return;
-    const prev = profile;
-    const next = profile === 'real' ? 'test' : 'real';
-    setProfile(next);
-    setSwitchingProfile(true);
-    try {
-      const data = await setSubstormProfile(next);
-      const p = String(data?.profile || next).toLowerCase();
-      setProfile(p === 'strict' || p === 'real' ? 'real' : 'test');
-    } catch {
-      setProfile(prev);
-    } finally {
-      setSwitchingProfile(false);
-    }
-  }
-
   const cfg = thresholds[profile];
 
   return (
     <div className="panel">
       <div className="panel-title">
         Alerts
-        <button
-          onClick={handleToggleProfile}
-          disabled={switchingProfile}
-          title="Toggle substorm detection sensitivity: TEST (lenient) vs REAL (strict)"
-          style={{
-            float: 'right',
-            marginRight: 6,
-            borderRadius: 8,
-            border: '1px solid var(--border)',
-            background: profile === 'test' ? 'rgba(0,188,212,0.16)' : 'rgba(255,171,64,0.16)',
-            color: profile === 'test' ? 'var(--info)' : 'var(--warning)',
-            fontFamily: 'var(--font-mono)',
-            fontSize: 9,
-            fontWeight: 700,
-            letterSpacing: '0.05em',
-            padding: '0 6px',
-            cursor: switchingProfile ? 'not-allowed' : 'pointer',
-          }}
-        >
-          {switchingProfile ? 'SWITCHING…' : profile === 'test' ? 'TEST' : 'REAL'}
-        </button>
         <span style={{
           float: 'right',
           borderRadius: 10,

@@ -10,12 +10,15 @@ function resolveApiBase() {
 export const API_BASE = resolveApiBase();
 const BASE = API_BASE;
 
-const api = axios.create({ baseURL: BASE, timeout: 15000 });
+// The free backend host sleeps when idle and needs ~20-60 s to wake up.
+const WAKE_TIMEOUT_MS = 70000;
+const api = axios.create({ baseURL: BASE, timeout: 20000 });
 
-export const getSpaceWeather = () => api.get('/spaceweather').then(r => r.data);
-export const getOvation = () => api.get('/spaceweather/ovation').then(r => r.data);
+export const getSpaceWeather = () => api.get('/spaceweather', { timeout: WAKE_TIMEOUT_MS }).then(r => r.data);
+export const getOvation = () => api.get('/spaceweather/ovation', { timeout: WAKE_TIMEOUT_MS }).then(r => r.data);
 export const getKpForecast = () => api.get('/spaceweather/kp-forecast').then(r => r.data);
 export const getBzHistory = () => api.get('/spaceweather/bz-history').then(r => r.data);
+export const getSubstormProfile = () => api.get('/spaceweather/substorm/profile').then(r => r.data);
 export const getLatestSubstorm = () => api.get('/spaceweather/substorm/latest').then(r => r.data);
 
 export const getVisibility = (lat, lon, bortle = 5) =>

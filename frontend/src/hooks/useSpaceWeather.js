@@ -1,8 +1,9 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { getSpaceWeather, getOvation, getLatestSubstorm, openEventStream } from '../services/api';
+import { getSpaceWeather, getOvation, getKpForecast, getLatestSubstorm, openEventStream } from '../services/api';
 
 const WEATHER_POLL_MS  = 60  * 1000;   // 60s — matches backend cron
 const OVATION_POLL_MS  = 30  * 60 * 1000; // 30 min — matches NOAA cadence
+const RETRY_MS         = 10  * 1000;   // retry quickly until the first load succeeds
 const WEATHER_CACHE_KEY = 'aurora:last-spaceweather';
 const OVATION_CACHE_KEY = 'aurora:last-ovation';
 const MAX_SUBSTORM_ALERT_AGE_MS = 60 * 60 * 1000;
@@ -25,13 +26,14 @@ function safeWriteCache(key, value) {
 export function useSpaceWeather() {
   const [solarWind,    setSolarWind]    = useState(null);
   const [kp,           setKp]           = useState(null);
+  const [kpForecast,   setKpForecast]   = useState([]);
   const [ovation,      setOvation]      = useState(null);
   const [alerts,       setAlerts]       = useState([]);
   const [substormAlert,setSubstormAlert]= useState(null);
   const [loading,      setLoading]      = useState(true);
   const [error,        setError]        = useState(null);
   const [isStale,      setIsStale]      = useState(false);
-  const [dataSource,   setDataSource]   = useState('DSCOVR');
+  const [dataSource,   setDataSource]   = useState(null);
   const lastOvationFetch = useRef(0);
 
   function normalizeSubstormAlert(alert) {
@@ -62,10 +64,12 @@ export function useSpaceWeather() {
           setSubstormAlert(null);
         }
       }
-      setDataSource(data.source || 'DSCOVR');
+      setDataSource(data.source || null);
       setIsStale(data.stale?.solar_wind || false);
       safeWriteCache(WEATHER_CACHE_KEY, data);
       setError(null);
+      getKpForecast().then(r => setKpForecast(r.forecast || [])).catch(() => {});
+      return true;
     } catch (err) {
       setError(err.message);
       setIsStale(true);
@@ -79,6 +83,7 @@ export function useSpaceWeather() {
           setSubstormAlert(prev => prev || normalizeSubstormAlert(cached.substorm_latest));
         }
       }
+      return false;
     } finally {
       setLoading(false);
     }
@@ -92,17 +97,28 @@ export function useSpaceWeather() {
       const data = await getOvation();
       setOvation(data);
       safeWriteCache(OVATION_CACHE_KEY, data);
+      return true;
     } catch (err) {
       console.warn('[useSpaceWeather] OVATION fetch failed:', err.message);
       const cached = safeReadCache(OVATION_CACHE_KEY);
       if (cached?.points?.length) setOvation(cached);
+      return false;
     }
   }, []);
 
   useEffect(() => {
     // Kick off immediately
-    fetchWeather();
-    fetchOvation(true);
+    let stopped = false;
+    const retryTimers = new Set();
+    const loadUntilReady = async (load) => {
+      const ok = await load();
+      if (ok === false && !stopped) {
+        const id = setTimeout(() => { retryTimers.delete(id); loadUntilReady(load); }, RETRY_MS);
+        retryTimers.add(id);
+      }
+    };
+    loadUntilReady(fetchWeather);
+    loadUntilReady(() => fetchOvation(true));
 
     const weatherTimer = setInterval(fetchWeather, WEATHER_POLL_MS);
     const ovationTimer = setInterval(() => fetchOvation(true), OVATION_POLL_MS);
@@ -120,6 +136,8 @@ export function useSpaceWeather() {
     });
 
     return () => {
+      stopped = true;
+      retryTimers.forEach(clearTimeout);
       clearInterval(weatherTimer);
       clearInterval(ovationTimer);
       cleanup();
@@ -129,5 +147,5 @@ export function useSpaceWeather() {
   // Expose manual OVATION refresh (called from App when needed)
   const refreshOvation = useCallback(() => fetchOvation(true), [fetchOvation]);
 
-  return { solarWind, kp, ovation, alerts, substormAlert, loading, error, isStale, dataSource, refreshOvation };
+  return { solarWind, kp, kpForecast, ovation, alerts, substormAlert, loading, error, isStale, dataSource, refreshOvation };
 }

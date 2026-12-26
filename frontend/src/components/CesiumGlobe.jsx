@@ -148,7 +148,7 @@ export default function CesiumGlobe({
   const positionEntityRef = useRef(null);
   const destinationEntityRef = useRef(null);
   const ovationTimeLabel = ovationForecastTime
-    ? `OVATION ${new Date(ovationForecastTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} UTC`
+    ? `OVATION ${new Date(ovationForecastTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'UTC' })} UTC`
     : 'OVATION loading...';
 
   const getLonLatFromScreen = useCallback((screenPosition) => {

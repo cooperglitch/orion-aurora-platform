@@ -67,7 +67,7 @@ function playAlertTone(level = 'WATCH') {
 
 export default function App() {
   const {
-    solarWind, kp, ovation, alerts, substormAlert,
+    solarWind, kp, kpForecast, ovation, alerts, substormAlert,
     loading, isStale, dataSource,
   } = useSpaceWeather();
 
@@ -215,7 +215,7 @@ export default function App() {
           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
             <div className="status-dot" style={{ background: statusColor }} />
             <span style={{ fontFamily: 'var(--font-mono)', fontSize: 10, color: 'var(--text-dim)' }}>
-              {loading ? 'LOADING' : isStale ? 'STALE' : 'LIVE'}
+              {loading ? 'WAKING SERVER' : isStale ? 'STALE' : 'LIVE'}
             </span>
           </div>
           {sightings.length > 0 && (
@@ -277,7 +277,7 @@ export default function App() {
           <>
             <SubstormWarning substormAlert={activeSubstorm} noaaAlerts={alerts}
               onDismissSubstorm={() => { setDismissedSubstormEventId(activeSubstorm?.eventId || activeSubstorm?.ts || null); setActiveSubstorm(null); }} />
-            <SolarWindPanel solarWind={solarWind} kp={kp} dataSource={dataSource} isStale={isStale} />
+            <SolarWindPanel solarWind={solarWind} kp={kp} kpForecast={kpForecast} dataSource={dataSource} isStale={isStale} />
             <VisibilityScore visibility={visibility} loadingScore={loadingScore} position={position} />
             <PhotographyAdvisor kp={kp} visibility={visibility} />
             <RoutingPanel

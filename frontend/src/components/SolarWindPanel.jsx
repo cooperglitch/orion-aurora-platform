@@ -64,6 +64,33 @@ function KpHistory({ history }) {
   );
 }
 
+function KpForecast({ forecast }) {
+  if (!forecast || forecast.length === 0) return null;
+  const next = forecast.slice(0, 16); // 16 x 3 h = 48 h
+  const peak = next.reduce((a, b) => (b.kp > a.kp ? b : a));
+  const when = new Date(peak.ts).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' });
+  return (
+    <div style={{ marginTop: 12 }}>
+      <div className="metric-row">
+        <span className="metric-label">Kp forecast · 48 h</span>
+        <span style={{ fontFamily: 'var(--font-mono)', fontSize: 10, color: 'var(--text-secondary)' }}>
+          peak {peak.kp.toFixed(1)} · {when}
+        </span>
+      </div>
+      <div style={{ display: 'flex', gap: 2, alignItems: 'flex-end', height: 28, marginTop: 6 }}>
+        {next.map((f) => (
+          <div key={f.ts} title={`Kp ${f.kp} at ${new Date(f.ts).toLocaleString()}`}
+            style={{
+              flex: 1, borderRadius: 2,
+              height: `${Math.max(Math.min(f.kp / 9, 1) * 100, 8)}%`,
+              background: f.kp >= 5 ? 'var(--warning)' : f.kp >= 3 ? 'var(--info)' : 'var(--text-dim)',
+            }} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function SmallMetric({ label, value, unit, colorClass = '' }) {
   return (
     <div className="metric-row">
@@ -76,7 +103,7 @@ function SmallMetric({ label, value, unit, colorClass = '' }) {
   );
 }
 
-export default function SolarWindPanel({ solarWind, kp, dataSource, isStale }) {
+export default function SolarWindPanel({ solarWind, kp, kpForecast, dataSource, isStale }) {
   const bz      = solarWind?.bz;
   const bx      = solarWind?.bx;
   const by      = solarWind?.by;
@@ -93,7 +120,7 @@ export default function SolarWindPanel({ solarWind, kp, dataSource, isStale }) {
       <div className="panel-title">
         Solar wind
         <span style={{ float: 'right', fontWeight: 400, color: isStale ? 'var(--warning)' : 'var(--text-dim)' }}>
-          {dataSource}{isStale ? ' · STALE' : ''}
+          {dataSource || 'NOAA'}{isStale ? ' · STALE' : ''}
         </span>
       </div>
 
@@ -114,6 +141,7 @@ export default function SolarWindPanel({ solarWind, kp, dataSource, isStale }) {
       <div style={{ height: 10 }} />
       <KpBadge kp={kp?.kp} />
       <KpHistory history={kp?.history} />
+      <KpForecast forecast={kpForecast} />
 
       {solarWind?.fetchedAt && (
         <div style={{ marginTop: 8, fontFamily: 'var(--font-mono)', fontSize: 10, color: 'var(--text-dim)' }}>
