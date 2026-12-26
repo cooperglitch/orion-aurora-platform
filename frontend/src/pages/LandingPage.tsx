@@ -11,7 +11,7 @@ const features = [
     icon: Map,
     title: 'Live Aurora Maps',
     description:
-      'Interactive real-time maps showing aurora visibility across the globe with minute-by-minute updates.',
+      'Interactive real-time maps showing aurora visibility across the globe, refreshed every 30 minutes.',
   },
   {
     icon: Sun,
@@ -27,7 +27,7 @@ const features = [
   {
     icon: BarChart3,
     title: 'Kp Index Forecasts',
-    description: 'Advanced Kp index predictions powered by machine learning for 1-hour to 3-day forecasts.',
+    description: 'The current Kp index and recent history, with a 48-hour forecast from NOAA.',
   },
   {
     icon: Globe,
@@ -36,8 +36,8 @@ const features = [
   },
   {
     icon: Zap,
-    title: 'CME Tracking',
-    description: 'Coronal mass ejection detection and Earth-arrival time predictions for major geomagnetic storms.',
+    title: 'Storm Alerts',
+    description: 'Official NOAA space weather alerts, plus a live substorm watch based on solar wind readings.',
   },
 ];
 
@@ -117,8 +117,8 @@ export default function LandingPage() {
             Live aurora maps, solar wind data, and personalized alerts for your location.
           </h2>
           <p className="mt-6 text-base leading-relaxed text-muted sm:text-lg">
-            SWAAF combines satellite data, machine learning forecasts, and ground-based magnetometer readings to
-            deliver the most accurate aurora predictions available right to your device.
+            SWAAF combines satellite data, the NOAA aurora model, and local cloud cover to
+            deliver clear, local aurora forecasts right to your device.
           </p>
         </ScrollReveal>
       </section>

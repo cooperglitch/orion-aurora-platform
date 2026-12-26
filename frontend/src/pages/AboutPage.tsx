@@ -1,4 +1,4 @@
-import { Brain, Database, Radio, Satellite } from 'lucide-react';
+import { Cloud, Database, MapPin, Satellite } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import ScrollReveal from '../components/ScrollReveal';
 import SiteFooter from '../components/SiteFooter';
@@ -6,23 +6,23 @@ import SiteFooter from '../components/SiteFooter';
 const sources = [
   {
     icon: Satellite,
-    title: 'ACE & DSCOVR Satellites',
-    description: 'Real-time solar wind from NASA/NOAA L1 Lagrange point satellites',
+    title: 'Solar Wind Satellites',
+    description: 'Minute-by-minute readings from the L1 satellite NOAA currently marks as active',
   },
   {
     icon: Database,
     title: 'NOAA SWPC',
-    description: 'Kp forecasts, storm warnings, and Ovation aurora model',
+    description: 'Kp index and forecast, storm alerts, and the OVATION aurora model',
   },
   {
-    icon: Brain,
-    title: 'Machine Learning Models',
-    description: 'Neural networks trained on decades of solar wind + geomagnetic data',
+    icon: Cloud,
+    title: 'Cloud Cover',
+    description: 'Current cloud from Open-Meteo, with MET Norway as a backup',
   },
   {
-    icon: Radio,
-    title: 'Ground Magnetometers',
-    description: 'Global network providing real-time geomagnetic surface measurements',
+    icon: MapPin,
+    title: 'Sky Darkness',
+    description: 'Estimated from place type (OpenStreetMap), sun position and moon phase',
   },
 ];
 
@@ -55,8 +55,8 @@ export default function AboutPage() {
               astrophotographers planning expedition-level shoots.
             </p>
             <p className="mt-4 text-base leading-relaxed text-muted sm:text-lg">
-              By combining real-time telemetry with predictive models, SWAAF turns complex heliophysics into clear,
-              actionable decisions: when to go, where to look, and how long conditions are likely to hold.
+              By combining live satellite data with NOAA's aurora model and local cloud cover, SWAAF turns complex heliophysics into clear,
+              actionable decisions: when to go and where to look.
             </p>
           </ScrollReveal>
         </section>
@@ -88,16 +88,16 @@ export default function AboutPage() {
           <ScrollReveal className="mx-auto max-w-4xl">
             <h2 className="font-heading text-3xl font-bold sm:text-4xl">Our Technology</h2>
             <p className="mt-5 text-base leading-relaxed text-muted sm:text-lg">
-              SWAAF ingests over 500,000 data points per hour across solar wind plasma streams, IMF polarity, Kp
-              metrics, and magnetometer perturbations from global stations.
+              SWAAF reads solar wind data every minute, and refreshes NOAA's 65,000-point aurora probability grid
+              every 30 minutes.
             </p>
             <p className="mt-4 text-base leading-relaxed text-muted sm:text-lg">
-              Our ensemble model blends short-horizon neural forecasts with physics-based propagation windows to build a
-              72-hour outlook that stays grounded in known heliospheric behavior.
+              Each location gets a 0-100 visibility score that combines aurora probability (40%), clear sky (35%) and
+              darkness (25%).
             </p>
             <p className="mt-4 text-base leading-relaxed text-muted sm:text-lg">
-              We continuously track Bz trend persistence, Ovation oval movement, and local cloud cover integration to
-              deliver forecasts that are both scientifically defensible and practical in the field.
+              A rule-based monitor watches the magnetic field (Bz) and solar wind speed for signs of a substorm, and
+              saved locations trigger an alert when their score crosses your threshold.
             </p>
           </ScrollReveal>
         </section>
